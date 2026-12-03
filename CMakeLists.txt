@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 project(libagents
-    VERSION 0.1.1
+    VERSION 0.1.3
     DESCRIPTION "Unified C++ library for AI agent providers"
     LANGUAGES CXX
 )
@@ -21,11 +21,9 @@ option(LIBAGENTS_BUILD_CLAUDE "Build Claude provider" ON)
 # Disable tests/examples in external SDKs
 set(CLAUDE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(CLAUDE_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(COPILOT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(COPILOT_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(FASTMCPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(FASTMCPP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTING OFF CACHE BOOL "" FORCE)  # General CMake testing flag
 
 # =============================================================================
 # External Dependencies (in external/)

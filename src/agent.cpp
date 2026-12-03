@@ -14,8 +14,10 @@
 #include <deque>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace libagents
 {
@@ -195,6 +197,11 @@ class AgentImpl : public IAgent
                 copilot_provider_->set_session_id(session_id_);
             if (response_timeout_.count() > 0)
                 copilot_provider_->set_response_timeout(response_timeout_);
+            if (session_name_)
+                copilot_provider_->set_session_name(*session_name_);
+            copilot_provider_->on_peer_message(peer_callback_);
+            if (peers_ && !copilot_provider_->enable_peers(peers_->first, peers_->second))
+                return false;
             break;
 #endif
 
@@ -443,6 +450,75 @@ class AgentImpl : public IAgent
     }
 
     // ─────────────────────────────────────────────────────────────────────────
+    // Peer sessions
+    // ─────────────────────────────────────────────────────────────────────────
+
+    bool supports_peers() const override
+    {
+#ifdef LIBAGENTS_HAS_COPILOT
+        return provider_type_ == ProviderType::Copilot;
+#else
+        return false;
+#endif
+    }
+
+    bool set_session_name(const std::string& name) override
+    {
+        if (!supports_peers())
+            return unsupported_peers();
+        session_name_ = name;
+#ifdef LIBAGENTS_HAS_COPILOT
+        if (copilot_provider_)
+            return copilot_provider_->set_session_name(name);
+#endif
+        return true;
+    }
+
+    bool enable_peers(bool enabled, bool in_process_only) override
+    {
+        if (!supports_peers())
+            return unsupported_peers();
+        peers_ = std::make_pair(enabled, in_process_only);
+#ifdef LIBAGENTS_HAS_COPILOT
+        if (copilot_provider_)
+            return copilot_provider_->enable_peers(enabled, in_process_only);
+#endif
+        return true; // applied by initialize()
+    }
+
+    std::vector<PeerSession> list_peers(const std::string& cwd) override
+    {
+#ifdef LIBAGENTS_HAS_COPILOT
+        if (copilot_provider_)
+            return copilot_provider_->list_peers(cwd);
+#endif
+        (void)cwd;
+        if (!supports_peers())
+            unsupported_peers();
+        return {};
+    }
+
+    bool send_to_peer(const std::string& session_id, const std::string& message) override
+    {
+#ifdef LIBAGENTS_HAS_COPILOT
+        if (copilot_provider_)
+            return copilot_provider_->send_to_peer(session_id, message);
+#endif
+        (void)session_id;
+        (void)message;
+        return supports_peers() ? false : unsupported_peers();
+    }
+
+    void on_peer_message(PeerMessageCallback callback) override
+    {
+        peer_callback_ = std::move(callback);
+#ifdef LIBAGENTS_HAS_COPILOT
+        if (copilot_provider_)
+            copilot_provider_->on_peer_message(peer_callback_);
+#endif
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
     // Info
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -452,6 +528,8 @@ class AgentImpl : public IAgent
 
     std::string get_last_error() const override
     {
+        if (!local_error_.empty())
+            return local_error_;
 #ifdef LIBAGENTS_HAS_COPILOT
         if (provider_type_ == ProviderType::Copilot && copilot_provider_)
         {
@@ -468,6 +546,13 @@ class AgentImpl : public IAgent
     }
 
   private:
+    bool unsupported_peers()
+    {
+        local_error_ = "Peer sessions are not supported by the " +
+                       std::string(provider_type_name(provider_type_)) + " provider";
+        return false;
+    }
+
     std::vector<Tool> build_hosted_tools()
     {
         std::vector<Tool> wrapped;
@@ -530,6 +615,10 @@ class AgentImpl : public IAgent
     BYOKConfig byok_;
     std::chrono::milliseconds response_timeout_{std::chrono::seconds(60)};
     std::atomic<HostedQueryBridge*> hosted_bridge_{nullptr};
+    std::optional<std::string> session_name_;
+    std::optional<std::pair<bool, bool>> peers_;
+    PeerMessageCallback peer_callback_;
+    std::string local_error_;
 
 #ifdef LIBAGENTS_HAS_COPILOT
     std::unique_ptr<CopilotProvider> copilot_provider_;

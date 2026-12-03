@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../agent.hpp"
 #include "../config.hpp"
 #include "../events.hpp"
 #include "../provider.hpp"
@@ -7,14 +8,19 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 // Forward declarations for Copilot SDK types
 namespace copilot
 {
 class Client;
 class Session;
+class Subscription;
 } // namespace copilot
 
 namespace libagents
@@ -88,9 +94,28 @@ class CopilotProvider : public IProvider
     /// Get last error message (if initialization or query failed)
     std::string get_last_error() const { return last_error_; }
 
+    // ─────────────────────────────────────────────────────────────────────────
+    // Peer sessions (experimental). See IAgent for semantics.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /// Name the session (applied now if it exists, else when it is created).
+    bool set_session_name(const std::string& name);
+
+    /// Opt in/out of session management; starts the session if needed. The setting is
+    /// re-applied whenever the provider recreates its session.
+    bool enable_peers(bool enabled = true, bool in_process_only = false);
+
+    std::vector<PeerSession> list_peers(const std::string& cwd = "");
+    bool send_to_peer(const std::string& session_id, const std::string& message);
+    void on_peer_message(PeerMessageCallback callback);
+
   private:
     /// Ensure session is created
     bool ensure_session();
+
+    /// Attach the peer listener and re-apply name/opt-in to a freshly created session.
+    void apply_peer_settings();
+    void drop_session();
 
     bool initialized_ = false;
     std::unique_ptr<copilot::Client> client_;
@@ -104,6 +129,12 @@ class CopilotProvider : public IProvider
     BYOKConfig byok_;        // BYOK configuration for custom API keys
     std::chrono::milliseconds response_timeout_{std::chrono::seconds(60)};
     std::string last_error_; // Last error message from initialization or query
+
+    std::optional<std::string> session_name_;
+    std::optional<std::pair<bool, bool>> peers_; // {enabled, in_process_only} once requested
+    std::shared_ptr<std::mutex> peer_mutex_ = std::make_shared<std::mutex>();
+    std::shared_ptr<PeerMessageCallback> peer_callback_ = std::make_shared<PeerMessageCallback>();
+    std::unique_ptr<copilot::Subscription> peer_subscription_;
 };
 
 } // namespace libagents
